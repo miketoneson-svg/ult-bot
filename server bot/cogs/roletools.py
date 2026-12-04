@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils import (Confirm, MAX_BULKASSIGN, is_dangerous, make_embed, make_role_for_emoji, normalize_name, result_embed,
+from utils import (Confirm, EMOJI_PAUSE, EmojiLocked, LOCKED_NOTE, MAX_BULKASSIGN, create_emoji, is_dangerous, make_embed, make_role_for_emoji, normalize_name, result_embed,
                    role_blocker, role_name_from_emoji, role_problem)
 
 PING_ROLES = ["Restock", "Tournaments", "Giveaways", "Events", "Announcements"]
@@ -356,6 +356,7 @@ class RoleTools(commands.Cog):
         added, failed = [], []
         blocker = role_blocker(interaction.guild, interaction.user) if make_role else None  # checked once, not per emoji
         roles: dict[int, str] = {}   # emoji id -> role mention, or why no role was made
+        locked = False
         full: set[bool] = set()  # which pools (static=False / animated=True) have run out of slots
         async with aiohttp.ClientSession() as session:
             for eid, (name, animated) in items:
@@ -368,22 +369,27 @@ class RoleTools(commands.Cog):
                             failed.append(name)
                             continue
                         data = await r.read()
-                    new = await interaction.guild.create_custom_emoji(name=name, image=data, reason=f"bulkcopy by {interaction.user}")
+                    new = await create_emoji(interaction.guild, name=name, image=data, reason=f"bulkcopy by {interaction.user}")
                     added.append(new)
                     if make_role and not blocker:
                         role, why = await make_role_for_emoji(interaction.guild, interaction.user, new)
                         roles[new.id] = role.mention if role else f"no role: {why}"
+                except EmojiLocked:
+                    locked = True
+                    break
                 except discord.HTTPException as e:
                     failed.append(name)
                     if e.code == 30008:  # no slots left for this kind; the other kind may still have room
                         full.add(animated)
-                await asyncio.sleep(1)
+                await asyncio.sleep(EMOJI_PAUSE)
         lines = [f"✅ {e} `{e.name}`" + (f" → {roles[e.id]}" if e.id in roles else "") for e in sorted(added, key=lambda e: e.name.lower())]
         lines += [f"❌ `{n}`" for n in failed]
         made = sum(1 for v in roles.values() if not v.startswith("no role"))
         footer = f"{len(added)} added • {len(failed)} failed" + (f" • {made} roles made" if make_role and not blocker else "")
         if blocker:
             lines += ["", f"Emojis were copied, but no roles were made: {blocker}."]
+        if locked:
+            lines += ["", LOCKED_NOTE + f" {len(items) - len(added) - len(failed)} emojis weren't tried yet."]
         await interaction.edit_original_response(
             embed=result_embed(f"Bulk copy finished: {len(added)} added", lines, footer, not failed)
         )

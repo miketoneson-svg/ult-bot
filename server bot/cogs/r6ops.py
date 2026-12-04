@@ -8,7 +8,7 @@ from discord.ext import commands
 
 from r6source import (DEFAULT_PACKAGE, DISPLAY_OVERRIDES, SourceError, fetch_svg, have_renderer, latest_version,
                       list_operator_ids, recolor_svg, render_png, select_ops, valid_color, valid_package)
-from utils import make_role_with_icon, normalize_name, result_embed, role_blocker, role_name_from_emoji
+from utils import EMOJI_PAUSE, EmojiLocked, LOCKED_NOTE, create_emoji, make_role_with_icon, normalize_name, result_embed, role_blocker, role_name_from_emoji
 
 MAX_PER_RUN = 40  # operators handled per run: each needs a download, a render and 1-2 rate-limited Discord calls
 
@@ -82,6 +82,7 @@ class R6Ops(commands.Cog):
         pending = [op for op in chosen if (want_emoji and op not in emojis) or (want_role and not blocker and op not in roles)]
         todo, left = pending[:MAX_PER_RUN], max(len(pending) - MAX_PER_RUN, 0)
         lines, made_emoji, made_role, skipped, failed, emoji_full = [], 0, 0, len(chosen) - len(pending), 0, False
+        emoji_locked = False
 
         for op in todo:
             label, emoji = display_name(op), emojis.get(op)
@@ -98,8 +99,11 @@ class R6Ops(commands.Cog):
                 png = await asyncio.to_thread(render_png, svg)
                 if need_emoji:
                     try:
-                        emoji = emojis[op] = await guild.create_custom_emoji(name=op, image=png, reason=f"r6import by {user}")
+                        emoji = emojis[op] = await create_emoji(guild, name=op, image=png, reason=f"r6import by {user}")
                         made_emoji += 1
+                    except EmojiLocked:
+                        emoji_locked = emoji_full = True
+                        bits.append("emoji creation locked by Discord")
                     except discord.HTTPException as e:
                         if e.code == 30008:  # static emoji slots full; the role icon doesn't need a slot
                             emoji_full = True
@@ -118,9 +122,11 @@ class R6Ops(commands.Cog):
             except (SourceError, aiohttp.ClientError, asyncio.TimeoutError) as e:
                 failed += 1
                 lines.append(f"❌ **{label}**: {e or type(e).__name__}")
-            await asyncio.sleep(1)  # stay well inside Discord's rate limits
+            await asyncio.sleep(EMOJI_PAUSE if want_emoji else 1)  # Discord's emoji limit is tight
 
-        if emoji_full:
+        if emoji_locked:
+            notes.append(LOCKED_NOTE)
+        elif emoji_full:
             notes.append("The server ran out of emoji slots, so later operators only got roles.")
         if left:
             notes.append(f"{left} operators left. Run it again and it carries on where it stopped.")

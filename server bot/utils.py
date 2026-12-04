@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import unicodedata
@@ -237,3 +238,21 @@ class Confirm(discord.ui.View):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message("This isn't your prompt.", ephemeral=True)
         await interaction.response.edit_message(content="Cancelled.", embed=None, view=None)
+
+
+class EmojiLocked(Exception):
+    """Discord has temporarily locked emoji creation (HTTP 429 with a long retry time)."""
+
+
+async def create_emoji(guild: discord.Guild, timeout: float = 20, **kwargs) -> discord.Emoji:
+    """guild.create_custom_emoji, but gives up with EmojiLocked instead of silently sleeping out a 429.
+    discord.py waits out rate limits itself (up to ~30 min for emoji creation), which looks like a hung command."""
+    try:
+        return await asyncio.wait_for(guild.create_custom_emoji(**kwargs), timeout)
+    except asyncio.TimeoutError:
+        raise EmojiLocked() from None
+
+
+LOCKED_NOTE = ("Discord has temporarily locked emoji creation for this server (rate limit, usually 15-30 minutes). "
+               "Wait a while, then run the command again and it will carry on.")
+EMOJI_PAUSE = 3  # seconds between emoji uploads; Discord's emoji limit is much tighter than most

@@ -10,6 +10,7 @@ from discord.ext import commands
 from utils import (Confirm, MAX_BULKASSIGN, is_dangerous, make_embed, make_role_for_emoji, normalize_name, result_embed,
                    role_blocker, role_name_from_emoji, role_problem)
 
+PING_ROLES = ["Restock", "Tournaments", "Giveaways", "Events", "Announcements"]
 NO_MENTIONS = discord.AllowedMentions.none()
 EMOJI_RE = re.compile(r"<(a?):([A-Za-z0-9_]{2,32}):(\d+)>")
 FIXCOLOR_RE = re.compile(r"^(?P<name>.*?)\s*\|\s*#?(?P<hex>[0-9a-fA-F]{6})\s*$")
@@ -93,6 +94,41 @@ class RoleTools(commands.Cog):
         except discord.HTTPException as e:
             return await interaction.response.send_message(f"I couldn't post there: {e}", ephemeral=True)
         await interaction.response.send_message(f"Role panel posted in {channel.mention}.", ephemeral=True)
+
+    @app_commands.command(description="Post a 'what do you want to be pinged for?' panel (Restock, Tournaments, ...) and create missing roles")
+    @app_commands.describe(channel="Where to post (default: here)", extra_roles="Extra names, comma separated (replaces nothing)")
+    @app_commands.checks.has_permissions(manage_roles=True)
+    @app_commands.checks.bot_has_permissions(manage_roles=True)
+    async def pingpanel(self, interaction: discord.Interaction, channel: discord.TextChannel | None = None, extra_roles: str | None = None):
+        guild = interaction.guild
+        await interaction.response.defer(ephemeral=True)
+        names = list(PING_ROLES) + [n.strip() for n in (extra_roles or "").split(",") if n.strip()]
+        names = list(dict.fromkeys(n[:80] for n in names))[:25]
+        roles = []
+        for n in names:
+            role = discord.utils.find(lambda r: r.name.lower() == n.lower(), guild.roles)
+            if not role:
+                try:
+                    role = await guild.create_role(name=n, mentionable=True, permissions=discord.Permissions.none(), reason=f"pingpanel by {interaction.user}")
+                    await asyncio.sleep(0.6)
+                except discord.HTTPException:
+                    continue
+            if is_dangerous(role) or role_problem(guild, None, role):
+                continue
+            roles.append(role)
+        if not roles:
+            return await interaction.followup.send("I couldn't create or use any roles. Check my Manage Roles permission and role position.", ephemeral=True)
+        view = discord.ui.View(timeout=None)
+        for r in roles:
+            view.add_item(RoleButton(r.id, r.name[:80]))
+        channel = channel or interaction.channel
+        embed = make_embed("What do you want to be pinged for?",
+                           "Click a button to get that role and its pings. Click again to remove it.", discord.Color.blurple())
+        try:
+            await channel.send(embed=embed, view=view)
+        except discord.HTTPException as e:
+            return await interaction.followup.send(f"I couldn't post there: {e}", ephemeral=True)
+        await interaction.followup.send(f"Ping panel posted in {channel.mention} with {len(roles)} roles.", ephemeral=True)
 
     @app_commands.command(description="Set a role to be given to new members automatically")
     @app_commands.describe(role="Leave empty to turn autorole off")

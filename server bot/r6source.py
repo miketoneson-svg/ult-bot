@@ -81,6 +81,11 @@ def select_ops(ids: list[str], only: str | None = None, include_recruits: bool =
     return chosen, unknown
 
 
+# Adobe Illustrator exports an empty <foreignObject .../> inside <switch> as boilerplate. It holds nothing, so drop it
+# instead of rejecting the icon (any foreignObject WITH content still fails the safety check below).
+_EMPTY_FOREIGN = re.compile(r"<foreignObject\b[^>]*/>", re.I)
+
+
 def svg_is_safe(svg: str) -> bool:
     return svg.lstrip().startswith(("<svg", "<?xml", "<!--")) and not _UNSAFE_SVG.search(svg)
 
@@ -171,7 +176,7 @@ async def list_operator_ids(session, package: str, version: str) -> list[str]:
 
 async def fetch_svg(session, package: str, version: str, op_id: str) -> str:
     raw = await _get_bytes(session, f"https://cdn.jsdelivr.net/npm/{package}@{version}/dist/icons/{op_id}.svg", MAX_SVG_BYTES)
-    svg = raw.decode("utf-8", errors="replace")
+    svg = _EMPTY_FOREIGN.sub("", raw.decode("utf-8", errors="replace"))
     if not svg_is_safe(svg):
         raise SourceError("that icon file looked unsafe, so I skipped it")
     return svg

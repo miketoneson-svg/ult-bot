@@ -95,7 +95,7 @@ class RoleTools(commands.Cog):
             return await interaction.response.send_message(f"I couldn't post there: {e}", ephemeral=True)
         await interaction.response.send_message(f"Role panel posted in {channel.mention}.", ephemeral=True)
 
-    @app_commands.command(description="Post a 'what do you want to be pinged for?' panel (Restock, Tournaments, ...) and create missing roles")
+    @app_commands.command(description="Post a ping-role panel (Restock, Tournaments, ...); creates missing roles")
     @app_commands.describe(channel="Where to post (default: here)", extra_roles="Extra names, comma separated (replaces nothing)")
     @app_commands.checks.has_permissions(manage_roles=True)
     @app_commands.checks.bot_has_permissions(manage_roles=True)

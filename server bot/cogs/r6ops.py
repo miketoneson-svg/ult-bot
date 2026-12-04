@@ -30,7 +30,7 @@ class R6Ops(commands.Cog):
     @app_commands.describe(
         what="What to create for each operator (default: an emoji and a role)",
         only="Optional: just these operators, e.g. 'buck, ash, jager'. Leave empty for all of them",
-        color="Icon colour as a hex code (default ffffff, white)",
+        color="Hex code to turn the icon one flat colour. Leave empty to keep the original colours",
         include_recruits="Also import the Recruit icons (off by default)",
     )
     @app_commands.choices(what=[
@@ -39,7 +39,7 @@ class R6Ops(commands.Cog):
         app_commands.Choice(name="Roles only", value="roles"),
     ])
     async def r6import(self, interaction: discord.Interaction, what: app_commands.Choice[str] | None = None,
-                       only: app_commands.Range[str, 1, 300] | None = None, color: str = "ffffff", include_recruits: bool = False):
+                       only: app_commands.Range[str, 1, 300] | None = None, color: str | None = None, include_recruits: bool = False):
         guild, user = interaction.guild, interaction.user
         mode = what.value if what else "both"
         want_emoji, want_role = mode in ("both", "emojis"), mode in ("both", "roles")
@@ -50,8 +50,8 @@ class R6Ops(commands.Cog):
         blocker = role_blocker(guild, user) if want_role else None
         if blocker and not want_emoji:
             return await interaction.response.send_message(f"I can't make roles: {blocker}.", ephemeral=True)
-        hex_color = valid_color(color)
-        if not hex_color:
+        hex_color = valid_color(color) if color else None  # None = keep the icons' own colours
+        if color and not hex_color:
             return await interaction.response.send_message("The colour must be a 6-digit hex code like `ffffff` or `ff0000`.", ephemeral=True)
         package = os.getenv("R6_ICON_PACKAGE") or DEFAULT_PACKAGE
         if not valid_package(package):
@@ -92,7 +92,9 @@ class R6Ops(commands.Cog):
                 continue
             bits = []
             try:
-                svg = recolor_svg(await fetch_svg(session, package, version, op), hex_color)
+                svg = await fetch_svg(session, package, version, op)
+                if hex_color:
+                    svg = recolor_svg(svg, hex_color)
                 png = await asyncio.to_thread(render_png, svg)
                 if need_emoji:
                     try:
